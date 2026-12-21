@@ -35,8 +35,16 @@
     ? JSON.stringify(v) === JSON.stringify(x) : v === x);
   // The index of the first value of `axis` a row matches, or -1.
   const slot = (r, axis) => axis.values.findIndex((x) => same(r.at ? r.at[axis.key] : undefined, x));
-  // The rows whose place on `axis` is its value `i`.
-  const on = (rows, axis, i) => rows.filter((r) => slot(r, axis) === i);
+  // Group once per axis instead of searching every row again for each value.
+  // Keep the first matching slot and the reply order within it. Unmatched rows are listed below the grids.
+  function bySlot(rows, axis) {
+    const groups = axis.values.map(() => []);
+    for (const r of rows) {
+      const i = slot(r, axis);
+      if (i >= 0) groups[i].push(r);
+    }
+    return groups;
+  }
 
   // One grid: `down` values as its rows, `across` values as its columns (one column when there is no across axis).
   // A cell with no row is "·", or "…" while the sweep has rows not loaded yet, which may still land there.
@@ -49,10 +57,12 @@
       : esc(opts.axisName(down.key));
     const head = `<tr><th class="sw-gcorner" scope="col">${corner}</th>` +
       cols.map((v) => (across ? `<th scope="col">${esc(opts.valueText(v))}</th>` : "<th></th>")).join("") + "</tr>";
+    const lines = bySlot(rows, down);
     const body = down.values.map((dv, di) => {
-      const line = on(rows, down, di);
+      const line = lines[di];
+      const columns = across ? bySlot(line, across) : [line];
       const cells = cols.map((av, ai) => {
-        const here = across ? on(line, across, ai) : line;
+        const here = columns[ai];
         return `<td class="sw-gcell">${here.length ? opts.cell(here, here.length > 1 ? "point" : "") : empty}</td>`;
       }).join("");
       return `<tr><th scope="row">${esc(opts.valueText(dv))}</th>${cells}</tr>`;
@@ -70,10 +80,12 @@
     const kernelAxis = axes.find(isKernel);
     const [down, across, split] = axes.filter((a) => !isKernel(a));
     const kernels = kernelAxis ? kernelAxis.values : [null];
+    const byKernel = kernelAxis ? bySlot(opts.rows, kernelAxis) : [opts.rows];
     const blocks = kernels.map((k, ki) => {
-      const mine = kernelAxis ? on(opts.rows, kernelAxis, ki) : opts.rows;
+      const mine = byKernel[ki];
+      const partsBySlot = split ? bySlot(mine, split) : null;
       const parts = split ? split.values.map((sv, si) => ({ title: `${opts.axisName(split.key)} = ${opts.valueText(sv)}`,
-                                                           rows: on(mine, split, si) }))
+                                                           rows: partsBySlot[si] }))
         : [{ title: "", rows: mine }];
       const grids = parts.map((p) => `<div class="sw-gpart">` +
         (p.title ? `<div class="sw-gpart-title">${esc(p.title)}</div>` : "") +
